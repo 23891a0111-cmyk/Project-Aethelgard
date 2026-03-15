@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Q-SSO // PROJECT AETHELGARD — Aero-Structural</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --cyan: #00F2FF;
+            --cyan-dim: rgba(0, 242, 255, 0.12);
+            --cyan-glow: rgba(0, 242, 255, 0.5);
+            --red: #FF2D55;
+            --red-dim: rgba(255, 45, 85, 0.15);
+            --dark: #050505;
+            --panel-bg: rgba(2, 8, 18, 0.65);
+            --panel-border: rgba(0, 242, 255, 0.2);
+        }
+
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body, html {
+            background-color: var(--dark);
+            color: #ccc;
+            font-family: 'Orbitron', 'Segoe UI', sans-serif;
+            height: 100vh;
+            overflow: hidden;
+            transition: background-color 1.5s ease;
+        }
+
+        /* ── MOVING GRID BACKGROUND ── */
+        .grid-bg {
+            position: fixed; inset: 0; z-index: 0;
+            background-image:
+                linear-gradient(var(--cyan) 1px, transparent 1px),
+                linear-gradient(90deg, var(--cyan) 1px, transparent 1px);
+            background-size: 50px 50px;
+            opacity: 0.1;
+            transform: perspective(100vh) rotateX(60deg) scale(2.5);
+            transform-origin: bottom center;
+            animation: grid-scroll 20s linear infinite;
+        }
+        @keyframes grid-scroll {
+            from { background-position: 0 0; }
+            to { background-position: 50px 50px; }
+        }
+
+        /* ── DYNAMIC ATMOSPHERE ── */
+        body.storm { background-color: #1a2a3a; }
+        
+        .wind-particles {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
+            opacity: 0; transition: opacity 1.5s ease;
+            background-image: 
+                radial-gradient(circle at center, rgba(255,255,255,0.6) 0, rgba(255,255,255,0) 2px),
+                radial-gradient(circle at center, rgba(255,255,255,0.4) 0, rgba(255,255,255,0) 1px);
+            background-size: 100px 80px, 150px 120px;
+            animation: wind-blow 0.5s linear infinite;
+        }
+        @keyframes wind-blow {
+            from { background-position: 0 0, 0 0; }
+            to { background-position: 100px 50px, 150px 80px; }
+        }
+        body.storm .wind-particles { opacity: 0.2; }
+
+        .seismic-vignette {
+            position: fixed; inset: 0; z-index: 900; pointer-events: none;
+            box-shadow: inset 0 0 150px rgba(255,45,85,0.8);
+            opacity: 0; transition: opacity 0.5s ease;
+            animation: pulse-quake 0.8s alternate infinite;
+        }
+        body.quake .seismic-vignette { opacity: 1; }
+        @keyframes pulse-quake {
+            0% { box-shadow: inset 0 0 80px rgba(255,45,85,0.4); }
+            100% { box-shadow: inset 0 0 200px rgba(255,45,85,0.95); }
+        }
+
+        /* ── TELEMETRY BARS ── */
+        .telemetry-bar-bg {
+            width: 100%; height: 4px; background: rgba(0, 242, 255, 0.1);
+            border-radius: 2px; margin-top: 6px; overflow: hidden;
+            box-shadow: inset 0 0 5px rgba(0,0,0,0.5);
+        }
+        .telemetry-bar-fill {
+            height: 100%; width: 0%; background: var(--cyan);
+            box-shadow: 0 0 8px var(--cyan-glow);
+            transition: width 0.4s ease-out, background 0.4s, box-shadow 0.4s;
+        }
+
+        /* ── BOOT SCREEN ── */
+        #boot {
+            position: fixed; inset: 0;
+            background: var(--dark); z-index: 1000;
+            display: flex; justify-content: center; align-items: center;
+            transition: opacity 0.7s ease;
+        }
+        #boot.hide { opacity: 0; pointer-events: none; }
+
+        .boot-term {
+            border-left: 2px solid var(--cyan);
+            padding: 8px 24px;
+            font-size: 0.72rem;
+            color: var(--cyan);
+            line-height: 2.4;
+            letter-spacing: 1px;
+        }
+        .bl { opacity: 0; transition: opacity 0.3s ease; }
+        .bl.on { opacity: 1; }
+        .cur {
+            display: inline-block; width: 7px; height: 12px;
+            background: var(--cyan); margin-left: 4px;
+            animation: cb 0.5s step-end infinite;
+            vertical-align: middle;
+        }
+        @keyframes cb { 50% { opacity: 0; } }
+
+        /* ── HUD GRID ── */
+        #hud {
+            position: relative; z-index: 1;
+            opacity: 0; transition: opacity 1s ease 0.2s;
+            display: grid;
+            grid-template-columns: 350px minmax(400px, 1fr) 350px;
+            grid-template-rows: auto 1fr;
+            gap: 20px;
+            padding: 20px;
+            height: 100vh;
+            min-width: 1150px;
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+        #hud.on { opacity: 1; }
+
+        /* Header */
+        .hdr {
+            grid-column: 1 / -1;
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid var(--cyan-dim);
+            min-width: 1100px;
+        }
+        .hdr-logo { font-size: 0.65rem; font-weight: 700; letter-spacing: 4px; color: var(--cyan); }
+        .hdr-clock { font-size: 0.55rem; color: var(--cyan); opacity: 0.5; letter-spacing: 1px; }
+
+        /* ── GLASSMORPHISM PANELS ── */
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 4px;
+            padding: 20px;
+            height: 100%;
+            display: flex; flex-direction: column;
+            position: relative; overflow: hidden;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: inset 0 0 30px rgba(0,242,255,0.02);
+            transition: border-color 0.4s, box-shadow 0.4s;
+        }
+        .panel::before, .panel::after {
+            content: ''; position: absolute;
+            width: 12px; height: 12px;
+            border-color: var(--cyan); border-style: solid; opacity: 0.2;
+            transition: border-color 0.3s;
+        }
+        .panel::before { top: 4px; left: 4px; border-width: 1px 0 0 1px; }
+        .panel::after { bottom: 4px; right: 4px; border-width: 0 1px 1px 0; }
+
+        .tag {
+            position: absolute; top: 0; left: 16px;
+            transform: translateY(-50%);
+            background: var(--cyan); color: #000;
+            font-size: 0.42rem; font-weight: 800;
+            letter-spacing: 2px; padding: 2px 10px;
+            transition: background 0.3s;
+        }
+        .scan {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 1px;
+            background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+            opacity: 0.2;
+            animation: sc 5s linear infinite;
+            transition: background 0.3s;
+        }
+        @keyframes sc { 0%{top:0} 100%{top:100%} }
+
+        /* ── SLIDER STYLES ── */
+        .sg { margin-bottom: 16px; }
+        .sl {
+            display: flex; justify-content: space-between;
+            font-size: 0.48rem; letter-spacing: 1.5px;
+            opacity: 0.45; margin-bottom: 5px;
+        }
+        .sv { color: var(--cyan); opacity: 1 !important; font-weight: 700; font-size: 0.52rem; }
+
+        input[type=range] {
+            -webkit-appearance: none; appearance: none;
+            width: 100%; height: 2px;
+            background: var(--cyan-dim);
+            border-radius: 1px; outline: none; cursor: pointer;
+            transition: background 0.3s;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px; height: 12px; border-radius: 50%;
+            background: var(--cyan);
+            box-shadow: 0 0 8px var(--cyan-glow);
+            cursor: pointer;
+            transition: background 0.3s, box-shadow 0.3s;
+        }
+        input[type=range]::-moz-range-thumb {
+            width: 12px; height: 12px; border-radius: 50%;
+            background: var(--cyan); box-shadow: 0 0 8px var(--cyan-glow);
+            border: none; cursor: pointer;
+        }
+
+        .left-panel { overflow-y: auto; }
+
+        /* ── CENTER: 3D + Overlay ── */
+        .center-col {
+            position: relative;
+            display: flex; flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+            min-width: 400px;
+        }
+        #three-box {
+            width: 100%;
+            flex: 1; position: relative;
+            border: 1px solid var(--panel-border);
+            border-radius: 4px;
+            overflow: hidden;
+            background: radial-gradient(circle, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.9) 100%);
+            min-height: 0;
+            transition: border-color 0.4s, box-shadow 0.4s;
+        }
+        body.quake #three-box {
+            box-shadow: inset 0 0 100px rgba(255,0,0,0.4);
+        }
+        #three-box canvas { display: block; width: 100% !important; height: 100% !important; }
+        
+        #weather-icon {
+            position: absolute; top: 16px; right: 16px; font-size: 1.2rem;
+            background: rgba(0,0,0,0.5); border: 1px solid var(--cyan);
+            border-radius: 50%; width: 36px; height: 36px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 15px var(--cyan-glow); z-index: 10;
+            transition: all 0.4s ease;
+        }
+        body.storm #weather-icon {
+            border-color: var(--red); box-shadow: 0 0 15px rgba(255,0,0,0.5);
+        }
+
+        .fos-overlay {
+            position: absolute;
+            bottom: 16px; left: 0; width: 100%;
+            display: flex; flex-direction: column;
+            align-items: center; pointer-events: none; z-index: 5;
+        }
+        .fos-prefix {
+            font-size: 0.48rem; letter-spacing: 8px;
+            opacity: 0.3; margin-bottom: 2px;
+        }
+        #fos-num {
+            font-size: 4.2rem; font-weight: 900;
+            color: var(--cyan); line-height: 1;
+            text-shadow: 0 0 40px var(--cyan-glow);
+            transition: color 0.3s, text-shadow 0.3s, transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .badge {
+            margin-top: 6px;
+            border: 1px solid var(--cyan);
+            padding: 3px 28px;
+            font-size: 0.48rem; font-weight: 700;
+            letter-spacing: 5px; color: var(--cyan);
+            transition: all 0.3s;
+        }
+
+        /* ── RIGHT: Telemetry ── */
+        .tb { margin-top: 18px; flex: 1; overflow-y: auto; overflow-x: hidden; padding-right: 5px; }
+        .tr {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 12px 0;
+            border-bottom: 1px solid rgba(0, 242, 255, 0.2);
+            box-shadow: 0 4px 6px -4px rgba(0, 242, 255, 0.1);
+            font-size: 0.55rem; letter-spacing: 1px;
+        }
+        .tr:last-child { border-bottom: none; box-shadow: none; }
+        .tl { opacity: 0.8; font-weight: 500; }
+        .tv { color: var(--cyan); font-weight: 700; text-shadow: 0 0 10px var(--cyan-glow); }
+        .thr { display: none; }
+        .tlog {
+            margin-top: 15px;
+            padding: 10px;
+            background: rgba(0,0,0,0.4);
+            border: 1px solid rgba(0,242,255,0.1);
+            font-size: 0.45rem; opacity: 0.5; line-height: 1.8;
+            letter-spacing: 1px;
+        }
+
+        /* Wind pressure highlight */
+        .wind-indicator {
+            margin-top: 4px;
+            font-size: 0.38rem;
+            letter-spacing: 1px;
+            opacity: 0.3;
+        }
+
+        /* ── CRITICAL STATE ── */
+        body.crit { animation: rpulse 1.5s ease-in-out infinite; }
+        @keyframes rpulse { 0%,100%{background-color:var(--dark);} 50%{background-color:#2a0000;} }
+        body.crit .panel { border-color: rgba(255,45,85,0.2); box-shadow: inset 0 0 30px rgba(255,45,85,0.03); }
+        body.crit .tag { background: var(--red); }
+        body.crit .scan { background: linear-gradient(90deg,transparent,var(--red),transparent); }
+        body.crit .hdr { border-bottom-color: rgba(255,45,85,0.15); }
+        body.crit .hdr-logo, body.crit .hdr-clock { color: var(--red); }
+        body.crit input[type=range]::-webkit-slider-thumb { background:var(--red); box-shadow:0 0 8px rgba(255,45,85,0.4); }
+        body.crit input[type=range] { background: var(--red-dim); }
+        body.crit .panel::before, body.crit .panel::after { border-color: var(--red); }
+        body.crit #three-box { border-color: rgba(255,45,85,0.2); }
+        body.crit .grid-bg {
+            background-image:
+                linear-gradient(var(--red) 1px, transparent 1px),
+                linear-gradient(90deg, var(--red) 1px, transparent 1px);
+            animation: grid-scroll 20s linear infinite, grid-pulse 1.5s ease-in-out infinite;
+        }
+        @keyframes grid-pulse {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 1; }
+        }
+        body.crit .telemetry-bar-bg { background: rgba(255, 45, 85, 0.1); }
+        body.crit .telemetry-bar-fill { background: var(--red); box-shadow: 0 0 8px rgba(255,45,85,0.5); }
+
+        /* ── COMPARISON MODE ── */
+        .compare-btn {
+            margin-top: 24px; width: 100%; padding: 12px;
+            background: rgba(0, 242, 255, 0.05); 
+            border: 1px solid var(--cyan);
+            color: var(--cyan); font-family: 'Orbitron', sans-serif;
+            font-size: 0.55rem; font-weight: 700; letter-spacing: 2px;
+            cursor: pointer; transition: all 0.3s;
+        }
+        .compare-btn:hover {
+            background: rgba(0, 242, 255, 0.2);
+            box-shadow: 0 0 15px var(--cyan-glow);
+        }
+        .compare-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(4, 5, 8, 0.85);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            z-index: 20; display: none; flex-direction: column;
+            justify-content: center; align-items: center;
+            border: 1px solid rgba(0,242,255,0.3);
+            border-radius: 4px;
+        }
+        .compare-overlay.active { display: flex; }
+        .cmp-close {
+            position: absolute; top: 15px; right: 20px;
+            color: var(--cyan); font-size: 1.2rem; cursor: pointer;
+            font-family: sans-serif; transition: color 0.3s;
+        }
+        .cmp-close:hover { color: var(--red); }
+        .cmp-title {
+            color: var(--cyan); font-size: 0.6rem; letter-spacing: 4px;
+            margin-bottom: 20px; text-shadow: 0 0 10px var(--cyan-glow);
+        }
+        .cmp-table {
+            width: 90%; border-collapse: collapse; font-size: 0.45rem;
+            letter-spacing: 1px;
+        }
+        .cmp-table th, .cmp-table td {
+            text-align: center; padding: 12px 8px;
+            border-bottom: 1px solid rgba(0, 242, 255, 0.1);
+        }
+        .cmp-table th { color: rgba(255,255,255,0.5); font-weight: normal; }
+        .cmp-table td:first-child { text-align: left; color: rgba(255,255,255,0.8); }
+        .status-safe { color: 0x00FF66; text-shadow: 0 0 8px rgba(0,255,102,0.8); }
+        .status-unsafe { color: var(--red); text-shadow: 0 0 8px rgba(255,45,85,0.8); }
+
+        /* ── REPORT EXPORTER ── */
+        .report-btn {
+            margin-top: 15px; width: 100%; padding: 8px;
+            background: rgba(0, 242, 255, 0.05); 
+            border: 1px solid var(--cyan);
+            color: var(--cyan); font-family: 'Orbitron', sans-serif;
+            font-size: 0.45rem; font-weight: 700; letter-spacing: 2px;
+            cursor: pointer; transition: all 0.3s;
+        }
+        .report-btn:hover { background: rgba(0, 242, 255, 0.2); box-shadow: 0 0 10px var(--cyan-glow); }
+        
+        .report-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(4, 5, 8, 0.9);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            z-index: 30; display: none; flex-direction: column;
+            justify-content: center; align-items: center;
+        }
+        .report-overlay.active { display: flex; }
+        .rep-card {
+            background: rgba(0,0,0,0.6); border: 1px solid var(--cyan);
+            padding: 30px; width: 80%; max-width: 600px;
+            box-shadow: 0 0 40px rgba(0,242,255,0.1);
+            position: relative;
+        }
+        .rep-header { font-family: 'Orbitron', sans-serif; font-size: 0.8rem; color: var(--cyan); letter-spacing: 3px; border-bottom: 1px solid rgba(0,242,255,0.3); padding-bottom: 10px; margin-bottom: 20px; }
+        .rep-row { display: flex; justify-content: space-between; margin-bottom: 12px; font-size: 0.5rem; letter-spacing: 1px; }
+        .rep-label { color: rgba(255,255,255,0.5); }
+        .rep-val { color: var(--cyan); font-weight: bold; }
+        .rep-stamp {
+            margin-top: 25px; border: 2px dashed rgba(0,242,255,0.5);
+            padding: 10px; text-align: center; color: var(--cyan);
+            font-family: 'Orbitron', sans-serif; font-size: 0.55rem; letter-spacing: 4px;
+            opacity: 0.8; transform: rotate(-2deg);
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="grid-bg"></div>
+<div class="wind-particles"></div>
+<div class="seismic-vignette"></div>
+
+<!-- ══ BOOT ══ -->
+<div id="boot">
+    <div class="boot-term">
+        <div class="bl" id="b0">&gt; Accessing Aethelgard...</div>
+        <div class="bl" id="b1">&gt; Calculating Topographic Wind Multiplier (k3)...</div>
+        <div class="bl" id="b2">&gt; Syncing Structural Logic...</div>
+        <div class="bl" id="b3">&gt; System Online.<span class="cur"></span></div>
+    </div>
+</div>
+
+<!-- ══ HUD ══ -->
+<main id="hud">
+
+    <div class="hdr">
+        <div class="hdr-logo">PROJECT AETHELGARD // Q-SSO v3.0</div>
+        <div class="hdr-clock" id="clock">SYSTEM ONLINE</div>
+    </div>
+
+    <!-- LEFT: Inputs -->
+    <section class="panel left-panel">
+        <div class="tag">ENVIRONMENTAL INPUT</div>
+        <div class="scan"></div>
+        <div style="margin-top:22px;">
+
+            <div class="sg" style="margin-bottom: 20px;">
+                <div class="sl" style="margin-bottom:8px;"><span>STRUCTURE TYPE</span></div>
+                <select id="s-type" onchange="changeStructure()" style="width:100%; padding:8px; background:rgba(0,0,0,0.5); color:var(--cyan); border:1px solid rgba(0,242,255,0.3); font-family:'Orbitron', sans-serif; font-size:0.45rem; letter-spacing:1px; outline:none; cursor:pointer;">
+                    <option value="custom">-- Select Preset --</option>
+                    <option value="light">Emergency Med-Unit (Light)</option>
+                    <option value="medium">Boutique Eco-Stay (Medium)</option>
+                    <option value="heavy">Climate Research Hub (Heavy)</option>
+                </select>
+            </div>
+
+            <div class="sg">
+                <div class="sl"><span>TERRAIN GRADIENT</span><span class="sv" id="o-slope">60°</span></div>
+                <input type="range" id="r-slope" min="0" max="85" value="60" oninput="updatePhysics()">
+            </div>
+            <div class="sg">
+                <div class="sl"><span>BUILDING LOAD</span><span class="sv" id="o-load">600 kN</span></div>
+                <input type="range" id="r-load" min="100" max="5000" value="600" step="50" oninput="updatePhysics()">
+            </div>
+            <div class="sg">
+                <div class="sl"><span>SOIL CAPACITY</span><span class="sv" id="o-cap">1500 kN</span></div>
+                <input type="range" id="r-cap" min="200" max="8000" value="1500" step="50" oninput="updatePhysics()">
+            </div>
+            <div class="sg">
+                <div class="sl"><span>WIND VELOCITY</span><span class="sv" id="o-wind">80 km/h</span></div>
+                <input type="range" id="r-wind" min="0" max="200" value="80" step="5" oninput="updatePhysics()">
+                <div class="wind-indicator">IS:875 BASIC WIND SPEED LIMIT: 55 m/s</div>
+            </div>
+            <div class="sg">
+                <div class="sl"><span>SEISMIC MAGNITUDE</span><span class="sv" id="o-quake">0.0 R</span></div>
+                <input type="range" id="r-quake" min="0" max="10" value="0" step="0.1" oninput="updatePhysics()">
+            </div>
+            <div class="sg">
+                <div class="sl"><span>SYSTEM EFFICIENCY (%)</span><span class="sv" id="o-eff">90%</span></div>
+                <input type="range" id="r-eff" min="0" max="100" value="90" oninput="updatePhysics()">
+            </div>
+
+            <hr style="border:0;border-top:1px solid var(--cyan-dim);margin:12px 0;">
+
+            <div class="sg">
+                <div class="sl"><span>EXPLOSION DEPTH</span><span class="sv" id="o-exp">0%</span></div>
+                <input type="range" id="r-exp" min="0" max="100" value="0" oninput="setExp()">
+            </div>
+            
+            <button class="compare-btn" onclick="openComparison()">RUN COMPARATIVE ANALYSIS</button>
+        </div>
+    </section>
+
+    <!-- CENTER: 3D -->
+    <div class="center-col">
+        <div id="three-box">
+            <div id="weather-icon">☀️</div>
+        </div>
+        <div class="fos-overlay">
+            <div class="fos-prefix">SAFETY COEFFICIENT</div>
+            <div id="fos-num">—</div>
+            <div class="badge" id="badge">INITIALIZING</div>
+        </div>
+
+        <div class="compare-overlay" id="compare-overlay">
+            <div class="cmp-close" onclick="closeComparison()">✕</div>
+            <div class="cmp-title">AERO-STRUCTURAL TIER COMPARISON</div>
+            <table class="cmp-table">
+                <thead>
+                    <tr>
+                        <th>STRUCTURE TIER</th>
+                        <th>MASS (kN)</th>
+                        <th>WIND FORCE (kN)</th>
+                        <th>PREDICTED FoS</th>
+                        <th>STATUS</th>
+                    </tr>
+                </thead>
+                <tbody id="cmp-tbody">
+                </tbody>
+            </table>
+        </div>
+    </div> <!-- CLOSED center-col -->
+
+    <!-- RIGHT: Telemetry -->
+    <section class="panel">
+        <div class="tag">QUANTUM TELEMETRY</div>
+        <div class="scan"></div>
+        <div class="tb">
+            <button class="report-btn" style="margin-top: 0; margin-bottom: 20px;" onclick="openReport()">EXPORT SITE VERDICT</button>
+            <div class="tr"><span class="tl">MNF RATIO</span><span class="tv" id="t-mnf">—</span></div>
+            <div class="tr"><span class="tl">AI BOOST</span><span class="tv" id="t-boost">— kN</span></div>
+            <hr class="thr">
+            <div class="tr" style="flex-direction:column; align-items:stretch;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span class="tl">DRIVING FORCE</span><span class="tv" id="t-drv">— kN</span>
+                </div>
+                <div class="telemetry-bar-bg"><div class="telemetry-bar-fill" id="bar-drv"></div></div>
+            </div>
+            <div class="tr"><span class="tl">WIND FORCE</span><span class="tv" id="t-wf">— kN</span></div>
+            <div class="tr" style="flex-direction:column; align-items:stretch;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span class="tl">WIND PRESSURE</span><span class="tv" id="t-wp">— kN/m²</span>
+                </div>
+                <div class="telemetry-bar-bg"><div class="telemetry-bar-fill" id="bar-wp"></div></div>
+            </div>
+            <div class="tr"><span class="tl">EFFECTIVE FOS</span><span class="tv" id="t-fos">—</span></div>
+            <hr class="thr">
+            <div class="tr"><span class="tl">SLOPE</span><span class="tv" id="t-slope">—</span></div>
+            <div class="tr"><span class="tl">LOAD</span><span class="tv" id="t-load">—</span></div>
+            <div class="tr"><span class="tl">CAPACITY</span><span class="tv" id="t-cap">—</span></div>
+            <div class="tr"><span class="tl">WIND SPEED</span><span class="tv" id="t-wind">—</span></div>
+            <div class="tr"><span class="tl">SYSTEM EFFICIENCY</span><span class="tv" id="t-eff">—</span></div>
+            <hr class="thr">
+            <div class="tr"><span class="tl">IS:456 STRUCT.</span><span class="tv" id="t-is456">—</span></div>
+            <div class="tr"><span class="tl">IS:875 WIND</span><span class="tv" id="t-is875">—</span></div>
+            <div class="tr"><span class="tl">DAMPING</span><span class="tv">ACTIVE</span></div>
+            <hr class="thr">
+            <div class="tlog" id="syslog">SYSLOG: BOOT_SEQUENCE</div>
+        </div>
+    </section>
+
+</main>
+
+<!-- REPORT OVERLAY (Global) -->
+<div class="report-overlay" id="report-overlay" style="z-index: 999;">
+    <div class="cmp-close" onclick="closeReport()">✕</div>
+    <div class="rep-card">
+        <div class="rep-header">OFFICIAL SITE VERDICT REPORT</div>
+        <div class="rep-row"><span class="rep-label">SITE COORDINATES:</span><span class="rep-val">[SIMULATED: LAT 31.1°N, LON 77.1°E]</span></div>
+        <div class="rep-row"><span class="rep-label">STRUCTURE TIER:</span><span class="rep-val" id="rep-tier">---</span></div>
+        <div class="rep-row"><span class="rep-label">TERRAIN GRADIENT:</span><span class="rep-val" id="rep-slope">---</span></div>
+        <div class="rep-row"><span class="rep-label">WIND VELOCITY:</span><span class="rep-val" id="rep-wind">---</span></div>
+        <div class="rep-row"><span class="rep-label">SEISMIC MAGNITUDE:</span><span class="rep-val" id="rep-quake">---</span></div>
+        <hr style="border:0; border-top:1px solid rgba(255,255,255,0.1); margin: 15px 0;">
+        <div class="rep-row"><span class="rep-label">SAFETY VERDICT:</span><span class="rep-val" id="rep-status" style="font-size:0.6rem;">---</span></div>
+        
+        <div class="rep-stamp">AI-VERIFIED BY Q-SSO v3.0</div>
+    </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════
+   BOOT SEQUENCE
+   ═══════════════════════════════════════ */
+const bids = ['b0','b1','b2','b3'];
+let bi = 0;
+function bootNext() {
+    if (bi < bids.length) {
+        document.getElementById(bids[bi]).classList.add('on');
+        bi++;
+        setTimeout(bootNext, 600);
+    } else {
+        setTimeout(() => {
+            document.getElementById('boot').classList.add('hide');
+            document.getElementById('hud').classList.add('on');
+            calc();
+            setTimeout(() => document.getElementById('boot').style.display = 'none', 800);
+        }, 500);
+    }
+}
+window.addEventListener('load', () => setTimeout(bootNext, 200));
+
+/* ═══════════════════════════════════════
+   THREE.JS — EXPLODED VIEW
+   ═══════════════════════════════════════ */
+const box = document.getElementById('three-box');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
+camera.position.set(0, 3, 10);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setClearColor(0x000000, 0);
+box.appendChild(renderer.domElement);
+
+const CYAN = 0x00F2FF;
+scene.add(new THREE.AmbientLight(0xffffff, 0.3));
+const dl = new THREE.DirectionalLight(CYAN, 0.5);
+dl.position.set(5, 8, 5);
+scene.add(dl);
+
+const assembly = new THREE.Group();
+scene.add(assembly);
+
+const topLayer = new THREE.Group();  // Superstructure
+const midLayer = new THREE.Group();  // AI Lattice
+const botLayer = new THREE.Group();  // Soil Base
+assembly.add(botLayer);
+assembly.add(midLayer);
+assembly.add(topLayer);
+
+/* ── 1. TOP: Superstructure wireframe ── */
+let topWireframeMat;
+let topPointsMat;
+(function() {
+    topWireframeMat = new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.55 });
+    const floors = 6, fh = 0.45, w = 2.2, d = 1.6;
+    const pts = [];
+
+    for (let f = 0; f < floors; f++) {
+        const y = f * fh;
+        const taper = 1.0 - (f / floors) * 0.15;
+        const hw = w * taper * 0.5, hd = d * taper * 0.5;
+        const c = [[-hw,y,-hd],[hw,y,-hd],[hw,y,hd],[-hw,y,hd]];
+        pts.push(c);
+
+        // Horizontal ring
+        const ha = [];
+        for (let i = 0; i < 4; i++) ha.push(...c[i], ...c[(i+1)%4]);
+        const hg = new THREE.BufferGeometry();
+        hg.setAttribute('position', new THREE.Float32BufferAttribute(ha, 3));
+        topLayer.add(new THREE.LineSegments(hg, topWireframeMat));
+
+        if (f > 0) {
+            const p = pts[f-1], va = [];
+            for (let i = 0; i < 4; i++) va.push(...p[i], ...c[i]);
+            // X-bracing
+            va.push(...p[0],...c[1], ...p[1],...c[0]);
+            va.push(...p[2],...c[3], ...p[3],...c[2]);
+            const vg = new THREE.BufferGeometry();
+            vg.setAttribute('position', new THREE.Float32BufferAttribute(va, 3));
+            topLayer.add(new THREE.LineSegments(vg, topWireframeMat));
+        }
+    }
+    // Roof
+    const lastC = pts[floors-1], peak = [0, (floors-1)*fh + fh*0.8, 0];
+    const ra = [];
+    for (const c of lastC) ra.push(...c, ...peak);
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(ra, 3));
+    topLayer.add(new THREE.LineSegments(rg, topWireframeMat));
+
+    // Nodes
+    const na = [];
+    for (const fl of pts) for (const c of fl) na.push(...c);
+    na.push(...peak);
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.Float32BufferAttribute(na, 3));
+    topPointsMat = new THREE.PointsMaterial({ color: CYAN, size: 0.07, transparent: true, opacity: 0.8 });
+    topLayer.add(new THREE.Points(ng, topPointsMat));
+
+    topLayer.position.y = 0.5;
+})();
+
+/* ── 2. MID: AI Lattice ── */
+const latMat = new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.45 });
+const latNMat = new THREE.PointsMaterial({ color: CYAN, size: 0.05, transparent: true, opacity: 0.7 });
+let latLines, latNodes;
+const origLP = [], origNP = [];
+
+(function() {
+    const seeds = [], layers = 4, ly = 0.35, sp = 1.8;
+    for (let l = 0; l < layers; l++) {
+        const y = l * ly - (layers * ly) / 2;
+        for (let i = 0; i < 12; i++) {
+            seeds.push(new THREE.Vector3(
+                (Math.random()-0.5)*sp, y+(Math.random()-0.5)*ly*0.6, (Math.random()-0.5)*sp*0.8
+            ));
+        }
+    }
+    const la = [], na = [];
+    for (let i = 0; i < seeds.length; i++) {
+        na.push(seeds[i].x, seeds[i].y, seeds[i].z);
+        const ds = [];
+        for (let j = 0; j < seeds.length; j++) {
+            if (i !== j) ds.push({j, d: seeds[i].distanceTo(seeds[j])});
+        }
+        ds.sort((a,b)=>a.d-b.d);
+        let cn = 0;
+        for (const dd of ds) {
+            if (dd.d > 0.9 || cn >= 4) break;
+            la.push(seeds[i].x,seeds[i].y,seeds[i].z, seeds[dd.j].x,seeds[dd.j].y,seeds[dd.j].z);
+            cn++;
+        }
+    }
+    // Hull rings
+    for (let l = 0; l < layers; l++) {
+        const y = l*ly-(layers*ly)/2, r=sp*0.45;
+        for (let s = 0; s < 12; s++) {
+            const a0=(s/12)*Math.PI*2, a1=((s+1)/12)*Math.PI*2;
+            la.push(Math.cos(a0)*r,y,Math.sin(a0)*r, Math.cos(a1)*r,y,Math.sin(a1)*r);
+            na.push(Math.cos(a0)*r,y,Math.sin(a0)*r);
+        }
+    }
+    origLP.push(...la); origNP.push(...na);
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(la), 3));
+    latLines = new THREE.LineSegments(lg, latMat);
+    midLayer.add(latLines);
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(na), 3));
+    latNodes = new THREE.Points(ng, latNMat);
+    midLayer.add(latNodes);
+    midLayer.position.y = -0.8;
+})();
+
+/* ── 3. BOT: Soil Base ── */
+(function() {
+    const geo = new THREE.PlaneGeometry(3.5, 2.8, 8, 6);
+    geo.rotateX(-Math.PI / 2);
+    const pa = geo.attributes.position.array;
+    for (let i = 0; i < pa.length; i += 3) {
+        pa[i+1] += (Math.random()-0.5)*0.15;
+        const edge = Math.max(Math.abs(pa[i])/1.75, Math.abs(pa[i+2])/1.4);
+        pa[i+1] *= (1-edge*0.5);
+    }
+    geo.computeVertexNormals();
+    botLayer.add(new THREE.Mesh(geo, new THREE.MeshPhongMaterial({
+        color: 0x1a3a3a, emissive: 0x041818,
+        flatShading: true, transparent: true, opacity: 0.85, shininess: 10
+    })));
+    botLayer.add(new THREE.LineSegments(
+        new THREE.WireframeGeometry(geo),
+        new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.15 })
+    ));
+    // Anchor dots
+    const aa = [];
+    for (let i = 0; i < 12; i++) {
+        const a = (i/12)*Math.PI*2;
+        aa.push(Math.cos(a)*1.5, -0.05, Math.sin(a)*1.1);
+    }
+    const ag = new THREE.BufferGeometry();
+    ag.setAttribute('position', new THREE.Float32BufferAttribute(aa, 3));
+    botLayer.add(new THREE.Points(ag, new THREE.PointsMaterial({ color: CYAN, size: 0.07, transparent: true, opacity: 0.5 })));
+    botLayer.position.y = -2.2;
+})();
+
+/* ── FLOATING LABELS ── */
+const lblBox = document.createElement('div');
+lblBox.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:4;';
+box.appendChild(lblBox);
+
+function mkLbl(t) {
+    const e = document.createElement('div');
+    e.style.cssText = `position:absolute;color:var(--cyan);font-family:Orbitron,sans-serif;
+        font-size:0.45rem;letter-spacing:3px;font-weight:700;white-space:nowrap;opacity:0;
+        transition:opacity 0.4s;text-shadow:0 0 8px var(--cyan-glow);`;
+    e.textContent = t;
+    lblBox.appendChild(e);
+    return e;
+}
+const lT = mkLbl('SUPERSTRUCTURE');
+const lM = mkLbl('NEURAL_LATTICE');
+const lB = mkLbl('SOIL_ANCHOR');
+
+const svgNS = 'http://www.w3.org/2000/svg';
+const svg = document.createElementNS(svgNS, 'svg');
+svg.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:3;';
+box.appendChild(svg);
+
+function mkLine() {
+    const l = document.createElementNS(svgNS, 'line');
+    l.setAttribute('stroke', '#00F2FF');
+    l.setAttribute('stroke-width', '0.5');
+    l.setAttribute('stroke-dasharray', '3,3');
+    l.setAttribute('opacity', '0');
+    svg.appendChild(l);
+    return l;
+}
+const sT = mkLine(), sM = mkLine(), sB = mkLine();
+
+/* ── EXPLOSION ── */
+let expAmt = 0;
+function setExp() {
+    expAmt = parseInt(document.getElementById('r-exp').value) / 100;
+    document.getElementById('o-exp').textContent = Math.round(expAmt*100) + '%';
+}
+
+function proj(p) {
+    const v = p.clone().project(camera);
+    const cw = renderer.domElement.clientWidth;
+    const ch = renderer.domElement.clientHeight;
+    return { x: (v.x*0.5+0.5)*cw, y: (-v.y*0.5+0.5)*ch };
+}
+
+function updateLabels() {
+    const vis = expAmt > 0.05;
+    const op = vis ? Math.min(expAmt*3, 1) : 0;
+    [lT,lM,lB].forEach(l => l.style.opacity = op);
+    [sT,sM,sB].forEach(l => l.setAttribute('opacity', op*0.4));
+    if (!vis) return;
+
+    const off = 100;
+    const pT = proj(assembly.localToWorld(new THREE.Vector3(0, topLayer.position.y+1.5, 0)));
+    const pM = proj(assembly.localToWorld(new THREE.Vector3(0, midLayer.position.y, 0)));
+    const pB = proj(assembly.localToWorld(new THREE.Vector3(0, botLayer.position.y-0.3, 0)));
+
+    function setLbl(lbl, line, p) {
+        lbl.style.left = (p.x+off)+'px'; lbl.style.top = (p.y-6)+'px';
+        line.setAttribute('x1',p.x); line.setAttribute('y1',p.y);
+        line.setAttribute('x2',p.x+off); line.setAttribute('y2',p.y);
+    }
+    setLbl(lT, sT, pT);
+    setLbl(lM, sM, pM);
+    setLbl(lB, sB, pB);
+}
+
+/* ── ANIMATION ── */
+let t = 0;
+function animate() {
+    requestAnimationFrame(animate);
+    t += 0.006;
+
+    assembly.rotation.y = t * 0.4;
+    assembly.rotation.x = Math.sin(t * 0.25) * 0.08;
+
+    const ed = expAmt * 3.0;
+    topLayer.position.y = 0.5 + ed;
+    midLayer.position.y = -0.8;
+    botLayer.position.y = -2.2 - ed;
+
+    // Seismic Vibration
+    const quakeAmt = parseFloat(document.getElementById('r-quake').value);
+    if (quakeAmt > 0) {
+        // Higher Richter = exponentially more shake
+        const shakeIntensity = Math.pow(1.4, quakeAmt) * 0.005;
+        assembly.position.x = (Math.random() - 0.5) * shakeIntensity;
+        assembly.position.z = (Math.random() - 0.5) * shakeIntensity;
+        // Make the colors flicker slightly for critical seismic danger
+        if (quakeAmt >= 6.0) {
+            dl.intensity = 0.5 + Math.random() * 0.3;
+        } else {
+            dl.intensity = 0.5;
+        }
+    } else {
+        assembly.position.x = 0;
+        assembly.position.z = 0;
+        dl.intensity = 0.5;
+    }
+
+    // Lattice breathing
+    const la = latLines.geometry.attributes.position.array;
+    for (let i = 0; i < la.length; i += 3) {
+        la[i]   = origLP[i]   + Math.sin(t*2.5 + origLP[i]*4 + origLP[i+1]*6) * 0.02;
+        la[i+1] = origLP[i+1] + Math.sin(t*2   + origLP[i+2]*5) * 0.015;
+        la[i+2] = origLP[i+2] + Math.cos(t*2.2 + origLP[i]*3) * 0.018;
+    }
+    latLines.geometry.attributes.position.needsUpdate = true;
+
+    const na = latNodes.geometry.attributes.position.array;
+    for (let i = 0; i < na.length; i += 3) {
+        na[i]   = origNP[i]   + Math.sin(t*2.5 + origNP[i]*4 + origNP[i+1]*6) * 0.02;
+        na[i+1] = origNP[i+1] + Math.sin(t*2   + origNP[i+2]*5) * 0.015;
+        na[i+2] = origNP[i+2] + Math.cos(t*2.2 + origNP[i]*3) * 0.018;
+    }
+    latNodes.geometry.attributes.position.needsUpdate = true;
+
+    latMat.opacity = 0.35 + Math.sin(t*1.5)*0.15;
+    latNMat.opacity = 0.6 + Math.sin(t*1.5)*0.15;
+
+    const rect = box.getBoundingClientRect();
+    if (renderer.domElement.width !== rect.width || renderer.domElement.height !== rect.height) {
+        renderer.setSize(rect.width, rect.height, false);
+        camera.aspect = rect.width / rect.height;
+        camera.updateProjectionMatrix();
+        svg.setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
+    }
+    renderer.render(scene, camera);
+    updateLabels();
+}
+
+function initThree() {
+    const r = box.getBoundingClientRect();
+    renderer.setSize(r.width, r.height, false);
+    camera.aspect = r.width / r.height;
+    camera.updateProjectionMatrix();
+    svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+    animate();
+}
+window.addEventListener('load', initThree);
+window.addEventListener('resize', () => {
+    const r = box.getBoundingClientRect();
+    renderer.setSize(r.width, r.height, false);
+    camera.aspect = r.width / r.height;
+    camera.updateProjectionMatrix();
+    svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+});
+
+/* ═══════════════════════════════════════
+   CORE LOGIC — mirrors structural_logic.py EXACTLY
+
+   FoS = (SoilCapacity + MNF_Boost) / (DrivingForce + WindForce)
+
+   - Driving Force = Load × sin(slope)
+   - Wind Force    = 0.0006 × Area(50m²) × V²
+   - MNF           = TotalDemand / Capacity
+   - MNF_Boost     = 35% of Capacity × (1 - powerLoss), capped at 40%
+   ═══════════════════════════════════════ */
+const BUILDING_AREA = 50;       // m²
+const AI_EFFICIENCY = 0.35;     // AI can boost 35% of capacity
+const MAX_BOOST_RATIO = 0.40;   // Hard cap: 40% of capacity
+
+function changeStructure() {
+    const sType = document.getElementById('s-type').value;
+    const loadSlider = document.getElementById('r-load');
+    
+    let colorHex = CYAN; // Default
+
+    if (sType === 'light') {
+        loadSlider.value = 800;
+        colorHex = 0x00FF66; // Green
+    } else if (sType === 'medium') {
+        loadSlider.value = 2500;
+        colorHex = 0xFFCC00; // Gold
+    } else if (sType === 'heavy') {
+        loadSlider.value = 5000;
+        colorHex = 0xFF3333; // Red
+    }
+
+    // Sync 3D wireframe color explicitly
+    if (topWireframeMat && !colorCycleInterval) topWireframeMat.color.setHex(colorHex);
+    if (topPointsMat && !colorCycleInterval) topPointsMat.color.setHex(colorHex);
+
+    // Hard-reset the select logic to 'custom' if users drag the load slider later,
+    // we'll handle that gracefully (custom stays custom, presets auto-fill)
+    updatePhysics();
+}
+
+let lastSafeStatus = true; // Track for report
+
+function updatePhysics() {
+    const slope = parseInt(document.getElementById('r-slope').value);
+    const load  = parseInt(document.getElementById('r-load').value);
+    const cap   = parseInt(document.getElementById('r-cap').value);
+    const wind  = parseInt(document.getElementById('r-wind').value);
+    const quake = parseFloat(document.getElementById('r-quake').value);
+    const eff = parseInt(document.getElementById('r-eff').value);
+
+    // Dynamic Environment Classes
+    document.body.classList.toggle('storm', wind > 100);
+    document.body.classList.toggle('quake', quake > 5.0);
+    
+    // Dynamic Weather Emoji
+    const wIcon = document.getElementById('weather-icon');
+    if (wIcon) {
+        if (wind <= 40) wIcon.textContent = '☀️';
+        else if (wind <= 90) wIcon.textContent = '☁️';
+        else wIcon.textContent = '⛈️';
+    }
+
+    // Reset dropdown to "custom" if load doesn't match a defined preset anymore
+    const drp = document.getElementById('s-type');
+    if (load === 800) drp.value = 'light';
+    else if (load === 2500) drp.value = 'medium';
+    else if (load === 5000) drp.value = 'heavy';
+    else drp.value = 'custom';
+
+    // Update labels
+    document.getElementById('o-slope').textContent = slope + '°';
+    document.getElementById('o-load').textContent  = load + ' kN';
+    document.getElementById('o-cap').textContent   = cap + ' kN';
+    document.getElementById('o-wind').textContent   = wind + ' km/h';
+    document.getElementById('o-quake').textContent  = quake.toFixed(1) + ' R';
+    document.getElementById('o-eff').textContent  = eff + '%';
+
+    const fn = document.getElementById('fos-num');
+    const bg = document.getElementById('badge');
+    const sl = document.getElementById('syslog');
+
+    // Make sure elements exist before applying styles
+    if (!fn || !bg) return;
+
+    // ═══ IMMEDIATE SOIL FAILURE CHECK ═══
+    if (load > cap) {
+        lastSafeStatus = false;
+        document.body.classList.add('crit');
+        fn.textContent = '0.00';
+        fn.style.color = 'var(--red)';
+        fn.style.textShadow = '0 0 40px rgba(255,45,85,0.4)';
+        bg.textContent = 'SOIL FAILURE';
+        bg.style.color = bg.style.borderColor = 'var(--red)';
+        sl.innerHTML = '⚠ LOAD_EXCEEDS_CAPACITY | IMMEDIATE_SOIL_COLLAPSE<br>AI_CANNOT_COMPENSATE';
+
+        document.getElementById('t-mnf').textContent = '∞';
+        document.getElementById('t-boost').textContent = '— kN';
+        document.getElementById('t-drv').textContent = '— kN';
+        document.getElementById('t-wf').textContent = '— kN';
+        document.getElementById('t-wp').textContent = '— kN/m²';
+        document.getElementById('t-fos').textContent = '0.00';
+        document.getElementById('t-fos').style.color = 'var(--red)';
+        document.getElementById('t-slope').textContent = slope + '°';
+        document.getElementById('t-load').textContent  = load + ' kN';
+        document.getElementById('t-cap').textContent   = cap + ' kN';
+        document.getElementById('t-wind').textContent  = wind + ' km/h';
+        document.getElementById('t-eff').textContent = eff + '%';
+        if(document.getElementById('bar-drv')) document.getElementById('bar-drv').style.width = '0%';
+        if(document.getElementById('bar-wp')) document.getElementById('bar-wp').style.width = '0%';
+        document.getElementById('t-is456').textContent = 'FAILED';
+        document.getElementById('t-is456').style.color = 'var(--red)';
+        document.getElementById('t-is875').textContent = 'N/A';
+        document.getElementById('t-is875').style.color = 'var(--red)';
+        return;
+    }
+
+    // ═══ REALITY CHECK: Slope > 60° or Wind > 150 km/h ═══
+    if (slope > 60 || wind > 150) {
+        lastSafeStatus = false;
+        document.body.classList.add('crit');
+        fn.textContent = '0.00';
+        fn.style.color = 'var(--red)';
+        fn.style.textShadow = '0 0 40px rgba(255,45,85,0.4)';
+        bg.textContent = 'REALITY CHECK FAIL';
+        bg.style.color = bg.style.borderColor = 'var(--red)';
+        const failReason = slope > 60 ? 'EXTREME_SLOPE_>60°' : 'EXTREME_WIND_>150KMH';
+        sl.innerHTML = `⚠ ${failReason} | PHYSICS_LIMIT_EXCEEDED<br>BEYOND_AETHELGARD_CAPABILITIES`;
+
+        document.getElementById('t-mnf').textContent = '∞';
+        document.getElementById('t-boost').textContent = '— kN';
+        document.getElementById('t-drv').textContent = '— kN';
+        document.getElementById('t-wf').textContent = '— kN';
+        document.getElementById('t-wp').textContent = '— kN/m²';
+        document.getElementById('t-fos').textContent = '0.00';
+        document.getElementById('t-fos').style.color = 'var(--red)';
+        document.getElementById('t-slope').textContent = slope + '°';
+        document.getElementById('t-load').textContent  = load + ' kN';
+        document.getElementById('t-cap').textContent   = cap + ' kN';
+        document.getElementById('t-wind').textContent  = wind + ' km/h';
+        document.getElementById('t-eff').textContent = eff + '%';
+        if(document.getElementById('bar-drv')) document.getElementById('bar-drv').style.width = '0%';
+        if(document.getElementById('bar-wp')) document.getElementById('bar-wp').style.width = '0%';
+        document.getElementById('t-is456').textContent = 'FAILED';
+        document.getElementById('t-is456').style.color = 'var(--red)';
+        document.getElementById('t-is875').textContent = 'FAILED';
+        document.getElementById('t-is875').style.color = 'var(--red)';
+        return;
+    }
+
+    // ═══ DRIVING FORCE (Gravity threat) ═══
+    const slopeRad = slope * Math.PI / 180;
+    const drivingForce = load * Math.sin(slopeRad);
+
+    // ═══ WIND FORCE (Lateral threat) ═══
+    const windForce = 0.0006 * BUILDING_AREA * (wind * wind);
+    const windPressure = 0.0006 * (wind * wind);  // per m² for display
+
+    // ═══ SEISMIC HORIZONTAL FORCE (F = m * a) ═══
+    // Mass = load / g. Approximation of Acceleration: peak ground acceleration mapping.
+    // Let's use an arbitrary impactful function where magnitude 6+ is severe.
+    const mass = load / 9.81;
+    // Fictional mapping for immediate gameplay feedback: a = e^(0.5 * Mag) - 1
+    const pga = (Math.exp(0.5 * quake) - 1) * 0.1; // m/s^2 equivalent
+    const seismicForce = mass * pga;
+
+    // ═══ TOTAL DEMAND ═══
+    const totalDemand = drivingForce + windForce + seismicForce;
+
+    // ═══ MNF (demand ratio — how hard AI must work) ═══
+    const mnf = cap > 0 ? totalDemand / cap : 99.99;
+
+    // ═══ MNF BOOST (AI stabilization, CAPPED) ═══
+    const baseBoost = AI_EFFICIENCY * cap * (eff / 100);
+    const maxBoost = MAX_BOOST_RATIO * cap;
+    const mnfBoost = Math.min(baseBoost, maxBoost);
+
+    // ═══ FoS = Resistance / Demand ═══
+    const totalResist = cap + mnfBoost;
+    let fos;
+    if (totalDemand <= 0) {
+        fos = 99.99;
+    } else {
+        fos = totalResist / totalDemand;
+    }
+    const safe = fos >= 1.5;
+    lastSafeStatus = safe;
+
+    // ═══ UPDATE DISPLAYS ═══
+    fn.style.transform = 'scale(1.1)'; setTimeout(() => fn.style.transform = 'scale(1)', 150);
+    fn.textContent = fos > 99 ? '99.99' : fos.toFixed(2);
+
+    // Telemetry
+    document.getElementById('t-mnf').textContent   = mnf.toFixed(4);
+    document.getElementById('t-boost').textContent = mnfBoost.toFixed(0) + ' kN';
+    document.getElementById('t-drv').textContent   = drivingForce.toFixed(1) + ' kN';
+    document.getElementById('t-wf').textContent    = windForce.toFixed(1) + ' kN';
+    document.getElementById('t-wp').textContent    = windPressure.toFixed(4) + ' kN/m²';
+    document.getElementById('t-fos').textContent   = fos > 99 ? '99.99' : fos.toFixed(2);
+    document.getElementById('t-fos').style.color   = safe ? 'var(--cyan)' : 'var(--red)';
+    document.getElementById('t-slope').textContent = slope + '°';
+    document.getElementById('t-load').textContent  = load + ' kN';
+    document.getElementById('t-cap').textContent   = cap + ' kN';
+    document.getElementById('t-wind').textContent  = wind + ' km/h';
+    document.getElementById('t-eff').textContent = eff + '%';
+
+    const maxDrv = cap || 5000;
+    if(document.getElementById('bar-drv')) document.getElementById('bar-drv').style.width = Math.min((drivingForce/maxDrv)*100, 100) + '%';
+    if(document.getElementById('bar-wp')) document.getElementById('bar-wp').style.width = Math.min((windPressure/24)*100, 100) + '%';
+
+    // IS Code compliance
+    const windMs = wind / 3.6;
+    const is456 = safe ? 'PASSED' : 'FAILED';
+    const is875 = windMs <= 55 ? 'PASSED' : 'FAILED';
+
+    document.getElementById('t-is456').textContent = is456;
+    document.getElementById('t-is456').style.color = safe ? 'var(--cyan)' : 'var(--red)';
+    document.getElementById('t-is875').textContent = is875;
+    document.getElementById('t-is875').style.color = is875 === 'PASSED' ? 'var(--cyan)' : 'var(--red)';
+
+    // Badge + critical state
+    if (safe) {
+        document.body.classList.remove('crit');
+        fn.style.color = 'var(--cyan)';
+        fn.style.textShadow = '0 0 40px var(--cyan-glow)';
+        bg.textContent = 'STABILIZED';
+        bg.style.color = bg.style.borderColor = 'var(--cyan)';
+        if (sl) sl.innerHTML = `FOS_${fos.toFixed(2)} | DRIVE: ${drivingForce.toFixed(0)}kN WIND: ${windForce.toFixed(0)}kN QUAKE: ${seismicForce.toFixed(0)}kN<br>AI_BOOST: ${mnfBoost.toFixed(0)}kN | IS456: ${is456} | IS875: ${is875}`;
+    } else {
+        document.body.classList.add('crit');
+        fn.style.color = 'var(--red)';
+        fn.style.textShadow = '0 0 40px rgba(255,45,85,0.4)';
+        bg.textContent = 'CRITICAL';
+        bg.style.color = bg.style.borderColor = 'var(--red)';
+        if (sl) sl.innerHTML = `⚠ FOS_${fos.toFixed(2)}_BELOW_1.5 | DEMAND: ${totalDemand.toFixed(0)}kN (INCLUDES QUAKE: ${seismicForce.toFixed(0)}kN)<br>AI_BOOST_INSUFFICIENT: ${mnfBoost.toFixed(0)}kN / ${totalDemand.toFixed(0)}kN NEEDED`;
+    }
+}
+
+// ── COMPARISON MODE LOGIC ──
+let colorCycleInterval = null;
+
+function calculateRawFoS(load, cap, slope, wind, eff, quake) {
+    const windForce = 0.0006 * BUILDING_AREA * (wind * wind);
+    
+    // Hard physics limits
+    if (load > cap) return { windForce, fos: 0, safe: false, reason: 'SOIL FAILURE' };
+    if (slope > 60 || wind > 150) return { windForce, fos: 0, safe: false, reason: 'LIMIT EXCEEDED' };
+
+    const slopeRad = slope * Math.PI / 180;
+    const drivingForce = load * Math.sin(slopeRad);
+    
+    // Seismic incorporation
+    const mass = load / 9.81;
+    const pga = (Math.exp(0.5 * quake) - 1) * 0.1;
+    const seismicForce = mass * pga;
+
+    const totalDemand = drivingForce + windForce + seismicForce;
+
+    const baseBoost = AI_EFFICIENCY * cap * (eff / 100);
+    const mnfBoost = Math.min(baseBoost, MAX_BOOST_RATIO * cap);
+    const totalResist = cap + mnfBoost;
+
+    let fos = totalDemand <= 0 ? 99.99 : totalResist / totalDemand;
+    
+    let safe = fos >= 1.5;
+    let reason = safe ? 'SAFE' : 'CRITICAL';
+    
+    return { windForce, fos, safe, reason };
+}
+
+function openComparison() {
+    const slope = parseInt(document.getElementById('r-slope').value);
+    const cap   = parseInt(document.getElementById('r-cap').value);
+    const wind  = parseInt(document.getElementById('r-wind').value);
+    const eff = parseInt(document.getElementById('r-eff').value);
+    const quake = parseFloat(document.getElementById('r-quake').value);
+
+    const tiers = [
+        { name: 'Emergency Med-Unit (Light)', load: 800, colorHEX: 0x00FF66 },
+        { name: 'Boutique Eco-Stay (Medium)', load: 2500, colorHEX: 0xFFCC00 },
+        { name: 'Climate Research Hub (Heavy)', load: 5000, colorHEX: 0xFF3333 }
+    ];
+
+    const tbody = document.getElementById('cmp-tbody');
+    tbody.innerHTML = '';
+
+    tiers.forEach(tier => {
+        const res = calculateRawFoS(tier.load, cap, slope, wind, eff, quake);
+        const statusHTML = res.safe 
+            ? `<span style="color:#00FF66; text-shadow: 0 0 8px rgba(0,255,102,0.8);">SAFE</span>`
+            : `<span style="color:var(--red); text-shadow: 0 0 8px rgba(255,45,85,0.8);">${res.reason}</span>`;
+        const fosStr = res.fos > 99 ? '99.99' : res.fos.toFixed(2);
+
+        tbody.innerHTML += `
+            <tr>
+                <td>${tier.name}</td>
+                <td style="color:var(--cyan);">${tier.load}</td>
+                <td style="color:var(--cyan);">${res.windForce.toFixed(1)}</td>
+                <td style="color:${res.safe ? 'var(--cyan)' : 'var(--red)'}; font-weight:bold;">${fosStr}</td>
+                <td style="font-weight:bold;">${statusHTML}</td>
+            </tr>
+        `;
+    });
+
+    document.getElementById('compare-overlay').classList.add('active');
+
+    // Start 3D color cycle
+    if (colorCycleInterval) clearInterval(colorCycleInterval);
+    let cycleIdx = 0;
+    
+    // Set initial color instantly
+    if (topWireframeMat) topWireframeMat.color.setHex(tiers[0].colorHEX);
+    if (topPointsMat) topPointsMat.color.setHex(tiers[0].colorHEX);
+    
+    colorCycleInterval = setInterval(() => {
+        cycleIdx = (cycleIdx + 1) % tiers.length;
+        if (topWireframeMat) topWireframeMat.color.setHex(tiers[cycleIdx].colorHEX);
+        if (topPointsMat) topPointsMat.color.setHex(tiers[cycleIdx].colorHEX);
+    }, 2000);
+}
+
+function closeComparison() {
+    document.getElementById('compare-overlay').classList.remove('active');
+    if (colorCycleInterval) {
+        clearInterval(colorCycleInterval);
+        colorCycleInterval = null;
+    }
+    // Re-sync standard UI and reset 3D color based on slider
+    updatePhysics();
+    changeStructure(); // Restores correct current color
+}
+
+// ── REPORT EXPORTER LOGIC ──
+function openReport() {
+    document.getElementById('report-overlay').classList.add('active');
+
+    const sTypeNode = document.getElementById('s-type');
+    let tierText = sTypeNode.options[sTypeNode.selectedIndex].text;
+    if (sTypeNode.value === 'custom') {
+        tierText = `CUSTOM DEFINED (${document.getElementById('r-load').value} kN)`;
+    }
+
+    document.getElementById('rep-tier').textContent = tierText;
+    document.getElementById('rep-slope').textContent = document.getElementById('r-slope').value + '°';
+    document.getElementById('rep-wind').textContent = document.getElementById('r-wind').value + ' km/h';
+    document.getElementById('rep-quake').textContent = parseFloat(document.getElementById('r-quake').value).toFixed(1) + ' Richter';
+
+    const stElem = document.getElementById('rep-status');
+    if (lastSafeStatus) {
+        stElem.textContent = 'PASSED [STABILIZED]';
+        stElem.style.color = '#00FF66';
+        stElem.style.textShadow = '0 0 10px #00FF66';
+    } else {
+        stElem.textContent = 'FAILED [CRITICAL/COLLAPSE]';
+        stElem.style.color = 'var(--red)';
+        stElem.style.textShadow = '0 0 10px rgba(255,45,85,0.8)';
+    }
+}
+
+function closeReport() {
+    document.getElementById('report-overlay').classList.remove('active');
+}
+
+// ── INIT ──
+setTimeout(() => { updatePhysics(); }, 100);
+
+/* Clock */
+setInterval(() => {
+    document.getElementById('clock').textContent = new Date().toLocaleTimeString() + ' | IST';
+}, 1000);
+</script>
+</body>
+</html>
